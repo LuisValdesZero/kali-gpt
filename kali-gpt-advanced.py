@@ -58,22 +58,6 @@ class KaliGPTAdvanced:
         self.current_mode = "general"
         self.load_history()
         self._clipboard_warned = False
-
-    def safe_copy(self, text):
-        """Copy to clipboard, degrading gracefully on headless systems.
-
-        Bare Kali installs (SSH / Docker / no X11 or Wayland) have no
-        clipboard backend, so pyperclip raises. Warn once and carry on
-        instead of letting it interrupt the workflow.
-        """
-        try:
-            pyperclip.copy(text)
-            self.console.print("[dim]✓ Copied to clipboard[/dim]")
-        except Exception:
-            if not self._clipboard_warned:
-                self.console.print("[dim]ℹ️  Clipboard unavailable (no xclip/xsel/wl-clipboard); skipping copy.[/dim]")
-                self._clipboard_warned = True
-
         # Security profiles with specialized system prompts
         self.security_profiles = {
             "general": {
@@ -120,6 +104,22 @@ class KaliGPTAdvanced:
                 volatility, autopsy, sleuthkit, and proper forensic procedures."""
             }
         }
+
+    def safe_copy(self, text):
+        """Copy to clipboard, degrading gracefully on headless systems.
+
+        Bare Kali installs (SSH / Docker / no X11 or Wayland) have no
+        clipboard backend, so pyperclip raises. Warn once and carry on
+        instead of letting it interrupt the workflow.
+        """
+        try:
+            pyperclip.copy(text)
+            self.console.print("[dim]✓ Copied to clipboard[/dim]")
+        except Exception:
+            if not self._clipboard_warned:
+                self.console.print("[dim]ℹ️  Clipboard unavailable (no xclip/xsel/wl-clipboard); skipping copy.[/dim]")
+                self._clipboard_warned = True
+
 
     def load_config(self) -> Dict:
         """Load configuration from file or create default"""
