@@ -6,14 +6,16 @@ from rich.console import Console
 from rich.table import Table
 from rich.prompt import Prompt
 from rich.panel import Panel
-from openai import OpenAI
 from dotenv import load_dotenv
+
+import llm_providers
 
 # Load environment variables from .env file
 load_dotenv()
 
-# Initialize OpenAI client
-client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+# Model is selectable via KALI_GPT_MODEL. A "claude*" id routes to Anthropic;
+# any other id keeps the OpenAI path. Defaults to the original OpenAI model.
+MODEL = os.getenv("KALI_GPT_MODEL", "gpt-4o-mini")
 
 # Console for output
 console = Console()
@@ -49,19 +51,23 @@ def display_menu():
     console.print(table)
 
 def ask_gpt(prompt_text):
-    response = client.chat.completions.create(
-        model="gpt-4o-mini",
-        messages=[
-            {"role": "system", "content": "You are a helpful Kali Linux cybersecurity assistant. Be concise and practical."},
-            {"role": "user", "content": prompt_text}
-        ],
+    return llm_providers.chat(
+        model=MODEL,
+        system="You are a helpful Kali Linux cybersecurity assistant. Be concise and practical.",
+        messages=[{"role": "user", "content": prompt_text}],
         temperature=0.5,
-        max_tokens=800
+        max_tokens=800,
     )
-    return response.choices[0].message.content
 
 def main():
     console.print(Panel.fit("[bold green]Welcome to Kali GPT Terminal Assistant[/bold green]"))
+
+    # Check for the API key the selected model's provider needs.
+    missing_key = llm_providers.missing_api_key(MODEL)
+    if missing_key:
+        console.print(f"[bold red]ERROR: {missing_key} not found "
+                      f"(required for model '{MODEL}')[/bold red]")
+        return
     last_response = None
     while True:
         display_menu()

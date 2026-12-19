@@ -19,15 +19,16 @@ from rich.prompt import Prompt, Confirm
 from rich.panel import Panel
 from rich.markdown import Markdown
 from rich.syntax import Syntax
-from openai import OpenAI
 from dotenv import load_dotenv
+
+import llm_providers
+from llm_providers import RunConfirmer
 
 # Load environment variables
 load_dotenv()
 
 # Initialize
 console = Console()
-client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
 
 # Configuration
 CONFIG_DIR = Path.home() / ".kali-gpt"
@@ -40,7 +41,7 @@ CONFIG_DIR.mkdir(exist_ok=True)
 
 # Default configuration
 DEFAULT_CONFIG = {
-    "model": "gpt-4o",
+    "model": llm_providers.DEFAULT_MODEL,
     "temperature": 0.7,
     "max_tokens": 2000,
     "require_confirmation": True,
@@ -53,6 +54,12 @@ class KaliGPTAdvanced:
     def __init__(self):
         self.console = Console()
         self.config = self.load_config()
+        # A session-wide run confirmer. require_confirmation=false presets
+        # auto-accept so the first command runs without asking (and no further
+        # confirmations, destructive ones included, are shown).
+        self.run_confirmer = RunConfirmer(
+            auto_accept=not self.config.get("require_confirmation", True)
+        )
         self.conversation_history = []
         self.last_response = None
         self.current_mode = "general"
@@ -197,12 +204,15 @@ class KaliGPTAdvanced:
         if any(re.search(pat, normalized) for pat in dangerous_patterns):
             self.console.print(Panel("[bold red]⚠️  DANGEROUS COMMAND DETECTED![/bold red]",
                                     title="Security Warning"))
-            if not Confirm.ask("This command could be destructive. Are you ABSOLUTELY sure?"):
+            if not self.run_confirmer.confirm(
+                "This command could be destructive. Are you ABSOLUTELY sure?",
+                console=self.console,
+            ):
                 return {"success": False, "error": "Command cancelled by user", "output": ""}
 
         if self.config.get("require_confirmation", True):
             self.console.print(Panel(f"[yellow]{command}[/yellow]", title="Execute Command?"))
-            if not Confirm.ask("Run this command?"):
+            if not self.run_confirmer.confirm("Run this command?", console=self.console):
                 return {"success": False, "error": "Command cancelled by user", "output": ""}
 
         try:
@@ -233,10 +243,9 @@ class KaliGPTAdvanced:
             return {"success": False, "error": str(e), "output": ""}
 
     def ask_gpt(self, prompt_text: str, include_history: bool = True) -> str:
-        """Send request to GPT with conversation history"""
-        messages = [
-            {"role": "system", "content": self.security_profiles[self.current_mode]["prompt"]}
-        ]
+        """Send request to the configured model (OpenAI or Anthropic)."""
+        system_prompt = self.security_profiles[self.current_mode]["prompt"]
+        messages = []
 
         # Add conversation history for context
         if include_history:
@@ -247,14 +256,13 @@ class KaliGPTAdvanced:
         messages.append({"role": "user", "content": prompt_text})
 
         try:
-            response = client.chat.completions.create(
-                model=self.config.get("model", "gpt-4o"),
+            answer = llm_providers.chat(
+                model=self.config.get("model", llm_providers.DEFAULT_MODEL),
+                system=system_prompt,
                 messages=messages,
                 temperature=self.config.get("temperature", 0.7),
-                max_tokens=self.config.get("max_tokens", 2000)
+                max_tokens=self.config.get("max_tokens", 2000),
             )
-
-            answer = response.choices[0].message.content
 
             # Save to conversation history
             self.conversation_history.append({
@@ -347,7 +355,8 @@ Format: Show commands in code blocks."""
 
         self.log_interaction(task, response)
 
-        if Confirm.ask("Would you like to execute this command?"):
+        if self.run_confirmer.confirm("Would you like to execute this command?",
+                                      console=self.console):
             command = Prompt.ask("Enter the exact command to execute")
             result = self.execute_command(command)
 
@@ -418,7 +427,8 @@ Focus on practical, executable commands for Kali Linux."""
         md = Markdown(response)
         self.console.print(Panel(md, title="🔧 Workflow", border_style="cyan"))
 
-        if Confirm.ask("Execute this workflow step-by-step?"):
+        if self.run_confirmer.confirm("Execute this workflow step-by-step?",
+                                      console=self.console):
             self.console.print("[yellow]Enter commands one at a time as prompted by the workflow[/yellow]")
 
     def payload_generator(self):
@@ -485,7 +495,9 @@ Provide:
 
             if setting == "model":
                 new_value = Prompt.ask("New model",
-                                      choices=["gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-3.5-turbo"])
+                                      choices=["claude-opus-4-8", "claude-sonnet-4-5",
+                                               "gpt-4o", "gpt-4o-mini", "gpt-4-turbo",
+                                               "gpt-3.5-turbo"])
             elif setting == "temperature":
                 new_value = float(Prompt.ask("New temperature (0.0-1.0)"))
             else:
@@ -504,9 +516,13 @@ Provide:
             border_style="green"
         ))
 
-        # Check for API key
-        if not os.getenv("OPENAI_API_KEY"):
-            self.console.print("[bold red]ERROR: OPENAI_API_KEY not found in .env file[/bold red]")
+        # Check for the API key the selected model's provider needs.
+        model = self.config.get("model", llm_providers.DEFAULT_MODEL)
+        missing_key = llm_providers.missing_api_key(model)
+        if missing_key:
+            self.console.print(
+                f"[bold red]ERROR: {missing_key} not found in .env file "
+                f"(required for model '{model}')[/bold red]")
             sys.exit(1)
 
         while True:

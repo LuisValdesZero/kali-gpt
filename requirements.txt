@@ -1,5 +1,8 @@
 # Core runtime dependencies (required by all entry points)
 openai>=1.12.0
+# Anthropic Claude provider (default model: claude-opus-4-8).
+# Model id starting with "claude" routes to anthropic.Anthropic.messages.create.
+anthropic>=0.40.0
 rich>=13.7.0
 pyperclip>=1.8.2
 python-dotenv>=1.0.0
