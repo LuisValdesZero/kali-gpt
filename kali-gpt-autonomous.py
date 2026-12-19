@@ -62,6 +62,8 @@ from rich.markdown import Markdown
 from rich.tree import Tree as RichTree
 from rich import box
 
+import llm_providers
+
 from kali_gpt.modules.ai_service import AIService
 from kali_gpt.agents.autonomous_agent import (
     AutonomousAgent, AgentState, AgentAction,
@@ -792,13 +794,18 @@ async def on_thought(thought):
     console.print(panel)
 
 
+# Session-wide run confirmer: answering "a" at the [y/n/(a)uto] prompt enables
+# auto-accept for the rest of the session, destructive actions included.
+run_confirmer = llm_providers.RunConfirmer()
+
+
 async def on_action(action):
     console.print(f"\n[yellow]⚠️  Confirm Action[/yellow]")
     console.print(f"  Tool: [cyan]{action.tool}[/cyan]")
     console.print(f"  Command: [white]`{action.command}`[/white]")
     risk = 'red' if action.risk_level in ['high', 'critical'] else 'yellow'
     console.print(f"  Risk: [{risk}]{action.risk_level}[/]")
-    return Confirm.ask("Execute?", default=True)
+    return run_confirmer.confirm("Execute?", console=console)
 
 
 async def on_observation(obs):
